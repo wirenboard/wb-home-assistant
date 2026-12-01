@@ -8,7 +8,6 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    UnitOfRatio,
     PERCENTAGE,
     UnitOfApparentPower,
     UnitOfElectricCurrent,
@@ -25,6 +24,18 @@ from homeassistant.const import (
     UnitOfVolume,
     UnitOfVolumeFlowRate,
 )
+
+try:
+    from homeassistant.const import UnitOfRatio
+except ImportError:
+    from homeassistant.const import (
+        CONCENTRATION_PARTS_PER_BILLION,
+        CONCENTRATION_PARTS_PER_MILLION,
+    )
+
+    class UnitOfRatio:
+        PARTS_PER_BILLION = CONCENTRATION_PARTS_PER_BILLION
+        PARTS_PER_MILLION = CONCENTRATION_PARTS_PER_MILLION
 
 try:
     from homeassistant.const import UnitOfIlluminance
