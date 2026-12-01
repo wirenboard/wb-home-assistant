@@ -8,8 +8,6 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_BILLION,
-    CONCENTRATION_PARTS_PER_MILLION,
     PERCENTAGE,
     UnitOfApparentPower,
     UnitOfElectricCurrent,
@@ -26,6 +24,18 @@ from homeassistant.const import (
     UnitOfVolume,
     UnitOfVolumeFlowRate,
 )
+
+try:
+    from homeassistant.const import UnitOfRatio
+except ImportError:
+    from homeassistant.const import (
+        CONCENTRATION_PARTS_PER_BILLION,
+        CONCENTRATION_PARTS_PER_MILLION,
+    )
+
+    class UnitOfRatio:
+        PARTS_PER_BILLION = CONCENTRATION_PARTS_PER_BILLION
+        PARTS_PER_MILLION = CONCENTRATION_PARTS_PER_MILLION
 
 try:
     from homeassistant.const import UnitOfIlluminance
@@ -153,8 +163,8 @@ _UNIT_MAPPING = {
     "Wh": UnitOfEnergy.WATT_HOUR,
     "lx": UnitOfIlluminance.LUX,
     "lux": UnitOfIlluminance.LUX,
-    "ppb": CONCENTRATION_PARTS_PER_BILLION,
-    "ppm": CONCENTRATION_PARTS_PER_MILLION,
+    "ppb": UnitOfRatio.PARTS_PER_BILLION,
+    "ppm": UnitOfRatio.PARTS_PER_MILLION,
     "dB": UnitOfSoundPressure.DECIBEL,
     "Hz": UnitOfFrequency.HERTZ,
     "m/s": UnitOfSpeed.METERS_PER_SECOND,
