@@ -14,6 +14,11 @@ from .base import WirenBoardEntity
 
 logger = logging.getLogger(__name__)
 
+# Native temperature API was introduced in HA 2026.11.
+_HAS_NATIVE_TEMPERATURE_API = hasattr(
+    ClimateEntity, "native_temperature_unit"
+)
+
 
 class WirenBoardClimate(WirenBoardEntity, ClimateEntity):
     """A thermostat backed by four controls of one scenario device."""
@@ -24,7 +29,10 @@ class WirenBoardClimate(WirenBoardEntity, ClimateEntity):
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if _HAS_NATIVE_TEMPERATURE_API:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, device_info: dict[str, Any], mqtt_client: Any) -> None:
         super().__init__(device_info, mqtt_client)
@@ -63,13 +71,18 @@ class WirenBoardClimate(WirenBoardEntity, ClimateEntity):
             )
         )
 
-    @property
-    def current_temperature(self) -> float | None:
+    def _get_current_temperature(self) -> float | None:
         return self._number(self._values.get("current_temperature"), None)
 
-    @property
-    def target_temperature(self) -> float | None:
+    def _get_target_temperature(self) -> float | None:
         return self._number(self._values.get("target_temperature"), None)
+
+    if _HAS_NATIVE_TEMPERATURE_API:
+        native_current_temperature = property(_get_current_temperature)
+        native_target_temperature = property(_get_target_temperature)
+    else:
+        current_temperature = property(_get_current_temperature)
+        target_temperature = property(_get_target_temperature)
 
     @property
     def hvac_mode(self) -> HVACMode | None:
