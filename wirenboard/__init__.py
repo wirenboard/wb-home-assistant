@@ -5,6 +5,7 @@ import logging
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 
@@ -57,7 +58,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
 
     if not await mqtt_client.connect():
         logger.error("Failed to connect to MQTT broker")
+        await mqtt_client.disconnect()
         return False
+
+    async def _async_shutdown(event):
+        await mqtt_client.disconnect()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STOP, _async_shutdown
+        )
+    )
 
     device_manager = WirenBoardDeviceManager(hass, entry, mqtt_client)
     await device_manager.async_setup()
