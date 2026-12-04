@@ -61,6 +61,7 @@ class WirenBoardMqttClient:
         self.auth_failed = False
         self._shutting_down = False
         self._connect_event = asyncio.Event()
+        self._disconnect_lock = asyncio.Lock()
 
         # Separate exact topic callbacks (O(1) lookup) from wildcard callbacks
         self._exact_callbacks: Dict[str, List[Callable]] = {}
@@ -70,6 +71,7 @@ class WirenBoardMqttClient:
 
     async def connect(self) -> bool:
         """Connect to MQTT broker."""
+        self._shutting_down = False
         try:
             self.client = mqtt.Client(
                 client_id=self.client_id, protocol=mqtt.MQTTv311
@@ -108,12 +110,28 @@ class WirenBoardMqttClient:
             return False
 
     async def disconnect(self):
-        """Disconnect from MQTT broker."""
-        self._shutting_down = True
-        if self.client:
-            await self.hass.async_add_executor_job(self.client.loop_stop)
-            self.client.disconnect()
+        """Disconnect and stop the MQTT network thread."""
+        async with self._disconnect_lock:
+            self._shutting_down = True
+
+            client = self.client
+            if client is None:
+                self.connected = False
+                return
+
+            def _stop_client():
+                try:
+                    client.disconnect()
+                finally:
+                    client.loop_stop()
+
+            await self.hass.async_add_executor_job(_stop_client)
+
             self.connected = False
+            self._connect_event.clear()
+            self.client = None
+
+            logger.debug("Wiren Board MQTT client stopped")
 
     async def subscribe(self, pattern: str, callback: Callable):
         """Subscribe to MQTT topic pattern."""
@@ -178,6 +196,9 @@ class WirenBoardMqttClient:
 
         This runs in paho's network thread — must be fast.
         """
+        if self._shutting_down:
+            return
+
         self.auth_failed = rc in (
             mqtt.CONNACK_REFUSED_BAD_USERNAME_PASSWORD,
             mqtt.CONNACK_REFUSED_NOT_AUTHORIZED,
@@ -198,7 +219,7 @@ class WirenBoardMqttClient:
             self.connected = False
             logger.error("MQTT connection failed with code: %s", rc)
 
-        self._connect_event.set()
+        self.hass.loop.call_soon_threadsafe(self._connect_event.set)
 
     def _on_disconnect(self, client, userdata, rc):
         """Handle MQTT disconnection from paho thread.
@@ -207,7 +228,9 @@ class WirenBoardMqttClient:
         """
         was_connected = self.connected
         self.connected = False
-        self._connect_event.clear()
+        if self._shutting_down:
+            return
+        self.hass.loop.call_soon_threadsafe(self._connect_event.clear)
 
         if was_connected and not self._shutting_down:
             logger.warning("Disconnected from MQTT broker (rc=%s), auto-reconnecting", rc)
@@ -220,6 +243,9 @@ class WirenBoardMqttClient:
 
         Optimized: O(1) dict lookup for exact topics, regex only for wildcards.
         """
+        if self._shutting_down:
+            return
+
         topic = msg.topic
         payload = msg.payload.decode()
 
@@ -239,6 +265,8 @@ class WirenBoardMqttClient:
             return
 
         for callback in matched_callbacks:
+            if self._shutting_down:
+                return
             try:
                 callback(topic, payload)
             except Exception as ex:
@@ -246,11 +274,13 @@ class WirenBoardMqttClient:
 
     async def _async_on_connect(self):
         """Notify HA about MQTT connection in async context."""
-        async_dispatcher_send(self.hass, SIGNAL_MQTT_CONNECTED)
+        if not self._shutting_down:
+            async_dispatcher_send(self.hass, SIGNAL_MQTT_CONNECTED)
 
     async def _async_on_disconnect(self):
         """Notify HA about MQTT disconnection in async context."""
-        async_dispatcher_send(self.hass, SIGNAL_MQTT_DISCONNECTED)
+        if not self._shutting_down:
+            async_dispatcher_send(self.hass, SIGNAL_MQTT_DISCONNECTED)
 
     async def test_connection(self) -> bool:
         """Test MQTT connection by connecting and disconnecting."""
