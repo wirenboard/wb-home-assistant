@@ -125,17 +125,26 @@ class WirenBoardMqttClient:
                 finally:
                     client.loop_stop()
 
-            await self.hass.async_add_executor_job(_stop_client)
-
-            self.connected = False
-            self._connect_event.clear()
-            self.client = None
+            # Keep the executor future alive if the caller is cancelled.
+            # Do not release the client reference until its thread has stopped.
+            stop_future = self.hass.async_add_executor_job(_stop_client)
+            try:
+                await asyncio.shield(stop_future)
+            except asyncio.CancelledError:
+                await asyncio.shield(stop_future)
+                raise
+            finally:
+                self.connected = False
+                self._connect_event.clear()
+                if stop_future.done() and not stop_future.cancelled():
+                    if stop_future.exception() is None:
+                        self.client = None
 
             logger.debug("Wiren Board MQTT client stopped")
 
     async def subscribe(self, pattern: str, callback: Callable):
         """Subscribe to MQTT topic pattern."""
-        if not self.connected or not self.client:
+        if self._shutting_down or not self.connected or not self.client:
             raise RuntimeError("MQTT client not connected")
 
         is_new = pattern not in self._subscriptions
@@ -186,7 +195,7 @@ class WirenBoardMqttClient:
 
     async def publish(self, topic: str, payload: str, retain: bool = False):
         """Publish message to MQTT topic."""
-        if not self.connected or not self.client:
+        if self._shutting_down or not self.connected or not self.client:
             raise RuntimeError("MQTT client not connected")
 
         self.client.publish(topic, payload, retain=retain)
